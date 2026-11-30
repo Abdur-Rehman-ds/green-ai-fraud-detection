@@ -1,7 +1,10 @@
-"""Data loading and checks for the Green AI fraud detection project."""
+"""Data loading, splitting and scaling for the Green AI fraud detection project."""
 import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import RobustScaler
 
 REQUIRED_COLUMNS = ["Time"] + [f"V{i}" for i in range(1, 29)] + ["Amount", "Class"]
+SCALE_COLUMNS = ["Time", "Amount"]
 
 
 def load_data(path, drop_duplicates=True):
@@ -58,3 +61,31 @@ def load_data(path, drop_duplicates=True):
         "fraud_rate_clean_pct": round(100 * fraud_clean / n_clean, 4),
     })
     return df, stats
+
+
+def make_split(df, seed=42, test_size=0.2):
+    """Stratified train/test split, then scale Time and Amount (train-fitted only).
+
+    The split happens BEFORE any fitting. The scaler is fitted on the training
+    rows only and then applied to both train and test (FR-4, FR-5, NFR-4).
+
+    Returns
+    -------
+    X_train, X_test : pandas.DataFrame
+    y_train, y_test : pandas.Series
+    scaler : fitted sklearn RobustScaler (for Time and Amount)
+    """
+    X = df.drop(columns=["Class"])
+    y = df["Class"]
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y, test_size=test_size, random_state=seed, stratify=y
+    )
+
+    scaler = RobustScaler()
+    X_train = X_train.copy()
+    X_test = X_test.copy()
+    X_train[SCALE_COLUMNS] = scaler.fit_transform(X_train[SCALE_COLUMNS])  # fit on train only
+    X_test[SCALE_COLUMNS] = scaler.transform(X_test[SCALE_COLUMNS])        # transform only
+
+    return X_train, X_test, y_train, y_test, scaler
