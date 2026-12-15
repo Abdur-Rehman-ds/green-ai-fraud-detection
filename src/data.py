@@ -1,4 +1,4 @@
-"""Data loading, splitting and scaling for the Green AI fraud detection project."""
+"""Data loading, splitting, scaling and imbalance handling for the Green AI fraud detection project."""
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import RobustScaler
@@ -89,3 +89,37 @@ def make_split(df, seed=42, test_size=0.2):
     X_test[SCALE_COLUMNS] = scaler.transform(X_test[SCALE_COLUMNS])        # transform only
 
     return X_train, X_test, y_train, y_test, scaler
+
+
+def undersample(X, y, ratio=10, seed=42):
+    """Training-only undersampling: all fraud rows + `ratio` legit rows per fraud row.
+
+    Call this ONLY with training data. The test set is never resampled (FR-7, FR-8).
+    Returns shuffled (X_res, y_res); the original index labels are kept so the
+    selected rows can be traced back to the training set.
+    """
+    fraud_idx = y.index[y == 1]
+    legit_idx = y.index[y == 0]
+
+    n_legit_keep = ratio * len(fraud_idx)
+    if len(fraud_idx) == 0:
+        raise ValueError("No fraud rows found in y; cannot undersample.")
+    if n_legit_keep > len(legit_idx):
+        raise ValueError(
+            f"Not enough legitimate rows: need {n_legit_keep}, have {len(legit_idx)}."
+        )
+
+    legit_keep = legit_idx.to_series().sample(n=n_legit_keep, random_state=seed).index
+    keep = fraud_idx.append(legit_keep)
+    keep = keep.to_series().sample(frac=1.0, random_state=seed).index  # shuffle
+
+    return X.loc[keep], y.loc[keep]
+
+
+def compute_pos_weight(y):
+    """Legit/fraud count ratio of the given (training) labels, used as XGBoost scale_pos_weight."""
+    n_pos = int((y == 1).sum())
+    n_neg = int((y == 0).sum())
+    if n_pos == 0:
+        raise ValueError("No fraud rows found in y; cannot compute pos_weight.")
+    return n_neg / n_pos
